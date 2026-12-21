@@ -121,7 +121,7 @@
     #reader video {
       width: 100%;
       max-height: 480px;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
     }
 
@@ -394,7 +394,8 @@
     <div class="scanner-tip">
       <strong>Scanning tips:</strong>
       Hold your phone steady, use good lighting, keep the entire barcode
-      visible, and move the camera slowly closer until the bars look sharp.
+      visible, and move the camera closer until the bars look sharp.
+      For small labels, use the zoom slider if available.
     </div>
 
     <button
@@ -502,6 +503,11 @@
     BrowserMultiFormatReader
   } from "https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm";
 
+  import {
+    DecodeHintType,
+    BarcodeFormat
+  } from "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/+esm";
+
   const API_URL =
     "https://script.google.com/macros/s/AKfycbwB1diyWfuwfsRLYFR12dcvHpgQapSWh6GyiCvhdpQfD9QNeToT53F-DH4bR0XQHZE/exec";
 
@@ -512,7 +518,28 @@
   let activeVideoTrack = null;
 
   let catalogProducts = [];
-  let catalogLoaded = false;
+
+  // BARCODE DETECTION SETTINGS
+
+  const hints = new Map();
+
+  hints.set(DecodeHintType.TRY_HARDER, true);
+
+  hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+    BarcodeFormat.CODE_128,
+    BarcodeFormat.CODE_39,
+    BarcodeFormat.CODE_93,
+    BarcodeFormat.EAN_13,
+    BarcodeFormat.EAN_8,
+    BarcodeFormat.UPC_A,
+    BarcodeFormat.UPC_E,
+    BarcodeFormat.ITF,
+    BarcodeFormat.CODABAR,
+    BarcodeFormat.QR_CODE,
+    BarcodeFormat.DATA_MATRIX,
+    BarcodeFormat.PDF_417,
+    BarcodeFormat.AZTEC
+  ]);
 
   // GENERAL HELPERS
 
@@ -588,7 +615,9 @@
     }
 
     hideMessage("searchMessage");
-    document.getElementById("productResult").style.display = "none";
+
+    document.getElementById("productResult").style.display =
+      "none";
 
     showMessage(
       "searchMessage",
@@ -698,20 +727,22 @@
     document.getElementById("productDescription").textContent =
       description || "No description available.";
 
-    const photoElement = document.getElementById("productPhoto");
+    const photoElement =
+      document.getElementById("productPhoto");
+
+    photoElement.onerror = function() {
+      photoElement.style.display = "none";
+    };
 
     if (photo) {
       photoElement.src = photo;
       photoElement.style.display = "block";
-
-      photoElement.onerror = function() {
-        photoElement.style.display = "none";
-      };
     } else {
       photoElement.style.display = "none";
     }
 
-    document.getElementById("productResult").style.display = "block";
+    document.getElementById("productResult").style.display =
+      "block";
 
     document.getElementById("productResult").scrollIntoView({
       behavior: "smooth",
@@ -719,15 +750,19 @@
     });
   }
 
-  // ZXING CAMERA SCANNER
+  // ENHANCED BARCODE SCANNER
 
   async function startScanner() {
     if (scannerRunning) return;
 
-    const status = document.getElementById("scannerStatus");
-    const readerElement = document.getElementById("reader");
+    const status =
+      document.getElementById("scannerStatus");
+
+    const readerElement =
+      document.getElementById("reader");
 
     status.textContent = "Requesting camera access...";
+
     readerElement.innerHTML = "";
     scanHandled = false;
 
@@ -738,20 +773,26 @@
       "none";
 
     try {
-      if (!navigator.mediaDevices ||
-          !navigator.mediaDevices.getUserMedia) {
+      if (
+        !window.isSecureContext ||
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+      ) {
         throw new Error(
-          "Camera access requires HTTPS and a supported browser."
+          "Camera access requires HTTPS. Please open your GitHub Pages website in Chrome."
         );
       }
 
-      codeReader = new BrowserMultiFormatReader();
+      codeReader = new BrowserMultiFormatReader(hints);
 
       const video = document.createElement("video");
+
       video.setAttribute("autoplay", "true");
       video.setAttribute("muted", "true");
       video.setAttribute("playsinline", "true");
+
       video.style.width = "100%";
+      video.style.display = "block";
 
       readerElement.appendChild(video);
 
@@ -763,39 +804,39 @@
         video: {
           facingMode: { ideal: "environment" },
           width: { ideal: 1920 },
-          height: { ideal: 1080 },
-          aspectRatio: { ideal: 1.777 },
-          focusMode: { ideal: "continuous" }
+          height: { ideal: 1080 }
         }
       };
 
-      scannerControls = await codeReader.decodeFromConstraints(
-        constraints,
-        video,
-        async function(result, error, controls) {
+      scannerControls =
+        await codeReader.decodeFromConstraints(
+          constraints,
+          video,
+          async function(result, error) {
 
-          if (result && !scanHandled) {
-            scanHandled = true;
+            if (result && !scanHandled) {
+              scanHandled = true;
 
-            const scannedCode = result.getText().trim();
+              const scannedCode =
+                result.getText().trim();
 
-            if (!scannedCode) {
-              scanHandled = false;
-              return;
+              if (!scannedCode) {
+                scanHandled = false;
+                return;
+              }
+
+              status.textContent =
+                "Barcode detected: " + scannedCode;
+
+              document.getElementById("productCode").value =
+                scannedCode;
+
+              await stopScanner();
+
+              searchProduct();
             }
-
-            document.getElementById("productCode").value =
-              scannedCode;
-
-            status.textContent =
-              "Barcode detected: " + scannedCode;
-
-            await stopScanner();
-
-            searchProduct();
           }
-        }
-      );
+        );
 
       scannerRunning = true;
 
@@ -808,7 +849,7 @@
       await configureCamera();
 
       status.textContent =
-        "Scanner active. Keep the barcode steady and in focus.";
+        "Scanner active. Move closer until the barcode is sharp.";
 
     } catch (error) {
       console.error("Scanner error:", error);
@@ -816,7 +857,7 @@
       await stopScanner();
 
       status.textContent =
-        "Camera/scanner error: " +
+        "Scanner error: " +
         (error.message || "Unable to start camera.");
 
       document.getElementById("stopScannerButton").style.display =
@@ -825,27 +866,30 @@
   }
 
   // CAMERA FOCUS AND ZOOM
-  // These settings are applied only if supported by the phone.
 
   async function configureCamera() {
     if (!activeVideoTrack) return;
 
     try {
-      const capabilities = activeVideoTrack.getCapabilities
-        ? activeVideoTrack.getCapabilities()
-        : {};
+      const capabilities =
+        activeVideoTrack.getCapabilities
+          ? activeVideoTrack.getCapabilities()
+          : {};
 
-      const settings = activeVideoTrack.getSettings
-        ? activeVideoTrack.getSettings()
-        : {};
+      const settings =
+        activeVideoTrack.getSettings
+          ? activeVideoTrack.getSettings()
+          : {};
 
       console.log("Camera settings:", settings);
       console.log("Camera capabilities:", capabilities);
 
-      // Attempt continuous autofocus.
-      if (capabilities.focusMode &&
-          capabilities.focusMode.includes("continuous")) {
+      // Continuous autofocus, if supported.
 
+      if (
+        capabilities.focusMode &&
+        capabilities.focusMode.includes("continuous")
+      ) {
         try {
           await activeVideoTrack.applyConstraints({
             advanced: [
@@ -853,23 +897,27 @@
             ]
           });
         } catch (error) {
-          console.log("Continuous focus unavailable:", error);
+          console.log("Autofocus unavailable:", error);
         }
       }
 
-      // Show zoom control only if the camera supports optical/digital zoom.
+      // Camera zoom, if supported.
+
       if (capabilities.zoom) {
-        const slider = document.getElementById("zoomSlider");
+        const slider =
+          document.getElementById("zoomSlider");
 
         slider.min = capabilities.zoom.min || 1;
+
         slider.max = Math.min(
           capabilities.zoom.max || 3,
           4
         );
 
         slider.step = capabilities.zoom.step || 0.1;
+
         slider.value = Math.max(
-          slider.min,
+          Number(slider.min),
           settings.zoom || 1
         );
 
@@ -895,6 +943,8 @@
       console.log("Zoom adjustment unavailable:", error);
     }
   }
+
+  // STOP CAMERA
 
   async function stopScanner() {
     try {
@@ -933,8 +983,11 @@
   // PRODUCT CATALOG
 
   function loadCatalog() {
-    const message = document.getElementById("catalogMessage");
-    const grid = document.getElementById("catalogGrid");
+    const message =
+      document.getElementById("catalogMessage");
+
+    const grid =
+      document.getElementById("catalogGrid");
 
     message.style.display = "block";
     message.textContent = "Loading products...";
@@ -945,6 +998,7 @@
 
     window[callbackName] = function(response) {
       delete window[callbackName];
+
       message.style.display = "none";
 
       if (
@@ -953,18 +1007,20 @@
         !Array.isArray(response.products)
       ) {
         message.style.display = "block";
+
         message.textContent =
           "Unable to load products. Please try again.";
+
         return;
       }
 
       catalogProducts = response.products;
-      catalogLoaded = true;
 
       document.getElementById("catalogSearch").style.display =
         "block";
 
       renderCatalog(catalogProducts);
+
       document.getElementById("catalogSearch").value = "";
     };
 
@@ -977,16 +1033,21 @@
 
     script.onerror = function() {
       delete window[callbackName];
+
       message.style.display = "block";
-      message.textContent = "Connection error. Please try again.";
+      message.textContent =
+        "Connection error. Please try again.";
     };
 
     document.body.appendChild(script);
   }
 
   function renderCatalog(products) {
-    const grid = document.getElementById("catalogGrid");
-    const count = document.getElementById("catalogCount");
+    const grid =
+      document.getElementById("catalogGrid");
+
+    const count =
+      document.getElementById("catalogCount");
 
     grid.innerHTML = "";
 
@@ -997,6 +1058,7 @@
     if (!products.length) {
       grid.innerHTML =
         '<div class="empty-message">No products found.</div>';
+
       return;
     }
 
@@ -1055,6 +1117,7 @@
 
       card.appendChild(image);
       card.appendChild(content);
+
       grid.appendChild(card);
     });
   }
@@ -1067,8 +1130,11 @@
       .toLowerCase();
 
     const filtered = catalogProducts.filter(function(product) {
-      const name = String(product.name || "").toLowerCase();
-      const code = String(product.code || "").toLowerCase();
+      const name =
+        String(product.name || "").toLowerCase();
+
+      const code =
+        String(product.code || "").toLowerCase();
 
       return (
         name.includes(searchText) ||
@@ -1079,7 +1145,7 @@
     renderCatalog(filtered);
   }
 
-  // EXPOSE FUNCTIONS FOR HTML BUTTONS
+  // CONNECT HTML BUTTONS
 
   window.startScanner = startScanner;
   window.stopScanner = stopScanner;
@@ -1098,7 +1164,7 @@
       }
     });
 
-  // PWA SERVICE WORKER REGISTRATION
+  // PWA SERVICE WORKER
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function() {
